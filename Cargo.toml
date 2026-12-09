@@ -1,0 +1,27 @@
+[package]
+name = "vitna-vec"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Compact Apache-2.0 Rust mmap binary-quantized IVF + int8/sq4 rescore vector search engine with S3/R2 range-read paging and disk LRU cache."
+homepage = "https://vitna.ai"
+repository = "https://github.com/convexityos/vitna-vec"
+readme = "README.md"
+keywords = ["vector-search", "ivf", "mmap", "quantization", "rust"]
+categories = ["algorithms", "database-implementations", "command-line-utilities"]
+
+[dependencies]
+half = "2.4"
+hmac = "0.12"
+memmap2 = "0.9"
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tiny_http = "0.12"
+ureq = { version = "2.10", default-features = false, features = ["tls"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

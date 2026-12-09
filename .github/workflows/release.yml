@@ -1,0 +1,135 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tagged="${GITHUB_REF_NAME#v}"
+          declared="$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          if [ "$tagged" != "$declared" ]; then
+            echo "Tag says $tagged but Cargo.toml says $declared" >&2
+            exit 1
+          fi
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  build:
+    needs: check
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+            native: true
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+            native: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+            archive: tar.gz
+            native: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            ext: ""
+            archive: tar.gz
+            native: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            archive: zip
+            native: true
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Run tests on native target
+        if: matrix.native
+        run: cargo test --locked --target ${{ matrix.target }}
+      - name: Build release binary
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Smoke-test native release binary
+        if: matrix.native
+        shell: bash
+        run: |
+          BIN="target/${{ matrix.target }}/release/vitna-vec${{ matrix.ext }}"
+          "$BIN" --version
+          "$BIN" --help
+      - name: Package tar.gz
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist/stage
+          cp "target/${{ matrix.target }}/release/vitna-vec" dist/stage/vitna-vec
+          cp LICENSE dist/stage/LICENSE
+          cp README.md dist/stage/README.md
+          chmod +x dist/stage/vitna-vec
+          tar -czf "dist/vitna-vec-${{ matrix.target }}.tar.gz" -C dist/stage vitna-vec LICENSE README.md
+      - name: Package zip
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/stage -Force | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/vitna-vec.exe" dist/stage/vitna-vec.exe
+          Copy-Item LICENSE dist/stage/LICENSE
+          Copy-Item README.md dist/stage/README.md
+          Compress-Archive -Path dist/stage/* -DestinationPath "dist/vitna-vec-${{ matrix.target }}.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vitna-vec-${{ matrix.target }}
+          path: dist/vitna-vec-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Compute SHA256SUMS.txt
+        working-directory: artifacts
+        run: |
+          sha256sum vitna-vec-* | sort > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" artifacts/* \
+            --title "Vitna Vec ${TAG}" \
+            --notes "Single-binary Apache-2.0 release of vitna-vec ${TAG}: compact 7-file Rust mmap binary-quantized IVF + int8/sq4 rescore vector search engine with SHA-256 manifest verification, HTTP serving, and S3/R2 SigV4 range-read paging backed by a bounded disk LRU cache. Verify archives against SHA256SUMS.txt."
