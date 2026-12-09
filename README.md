@@ -18,7 +18,12 @@ Compact, readable **Apache-2.0 Rust vector search engine** built in 7 files: mem
 
 ## Install
 
-Prebuilt SHA-256 verified single binaries are published on [GitHub Releases](https://github.com/convexityos/vitna-vec/releases) for Linux (`x86_64`, `aarch64`), macOS (`aarch64`, `x86_64`), and Windows (`x86_64`).
+```bash
+# Homebrew (macOS and Linux)
+brew install convexityos/tap/vitna-vec
+```
+
+Prebuilt SHA-256 verified single binaries are also published on [GitHub Releases](https://github.com/convexityos/vitna-vec/releases) for Linux (`x86_64`, `aarch64`), macOS (`aarch64`, `x86_64`), and Windows (`x86_64`).
 
 Or build from source:
 
